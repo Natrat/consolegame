@@ -1,0 +1,338 @@
+package game;
+
+import game.Enumerators.*;
+import static game.Enumerators.ItemType.*;
+
+import static game.Enumerators.RollType.*;
+import static game.Display.*;
+import static game.Inventory.*;
+import static game.DataLoader.*;
+
+import java.util.Scanner;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+public class GameLogic {
+    // Terminal variables \\
+    static final Scanner SCANNER = new Scanner(System.in);
+    static final String CLEAR = "\033[H\033[2J";
+    static final int SLEEP = 1500;
+    static final int LONGSLEEP = SLEEP * 3;
+
+    static String INSTRUCTION = "";
+    static String WARNING = "";
+
+    static final int playerMaxHealth = 10;
+    static final int monsterMaxHealth = 5;
+
+    static int playerCurrentHealth = playerMaxHealth;
+    static int monsterCurrentHealth = monsterMaxHealth;
+
+    static String playerInput = "";
+    static int score = 0;
+    static boolean gameOver = false;
+    static int roll = 0;
+
+    static State currentState = State.GAME_START;
+
+    static void gameStart() throws InterruptedException, IOException {
+        if (score > 0) {
+            System.out.println("\nFinal bounty: " + score + " coins.\n");
+            INSTRUCTION = "\nWant to play again? y/n";
+        } else {
+            INSTRUCTION = "\nReady to play? y/n";
+        }
+        score = 0;
+        playerInput = playerChoice("y", "n", Display::printTitle);
+        if (playerInput.equals("y"))
+            currentState = State.DOOR;
+        else
+            currentState = State.QUIT;
+    }
+
+    static void gameOver() throws InterruptedException {
+        playerCurrentHealth = playerMaxHealth;
+        int potentialScore = score;
+        System.out.print("\nYour potential bounty: " + potentialScore + " coins.\n");
+        score = 0;
+        System.out.print("\nYour actual bounty: " + score + ".\n");
+        Thread.sleep(LONGSLEEP);
+        currentState = State.GAME_START;
+    }
+
+    static void door() throws InterruptedException, IOException {
+        INSTRUCTION = "\nYou approach a (d)oor. Do you enter or (q)uit the dungeon?\nPress 'i' to view inventory";
+        playerInput = playerChoice("d", "q", "i", Display::printDoor);
+        switch (playerInput) {
+        case "d":
+            animateDoor();
+            System.out.println("\nThe door creaks as you open it...\n");
+            Thread.sleep(SLEEP);
+            if (DOOR.roll() == DOOR.max - 1)
+                currentState = State.RIDDLECAT;
+            else if (DOOR.roll() >= (DOOR.max / 2) - 3)
+                currentState = State.MONSTER;
+            else
+                currentState = State.TREASURE;
+            break;
+        case "q":
+            if (score > 0)
+                System.out.println("\nYou leave the dungeon with your spoils.\n ");
+            else {
+                System.out.println("\nPerhaps you're not built to be an adventurer. You leave empty-handed.\n");
+            }
+            Thread.sleep(SLEEP);
+            currentState = State.GAME_START;
+            break;
+        case "i":
+            currentState = State.INVENTORY;
+            break;
+        default:
+            throw new IllegalArgumentException();
+        }
+    }
+
+    static void riddleCat() throws InterruptedException, IOException {
+        System.out.println("This is a strange ro-");
+        Thread.sleep(SLEEP);
+        clearScreen();
+        printRiddleCat();
+        System.out.println("\nPurrrrhaps you seek passage, adventurer. Solve my cat-undrum and I shall let you pass.\n");
+        System.out.println("Fail and I shall eat you. Yum.\n");
+        Thread.sleep(SLEEP + 3000);
+
+        roll = (int) (Math.random() * (riddleList.size() - 1)) + 1;
+        String correctAnswer = correctAnswers.get(roll).toLowerCase().trim();
+        for (int i = 0; i < 3; i++) {
+            System.out.println("Number of tries left: " + (3 - i));
+            playerInput = riddleChoice(correctAnswer, roll, Display::printRiddleCat);
+            if (playerInput.toLowerCase().equals(correctAnswer)) {
+                System.out.println("\nYou're smarter than you look. Take this key... \noh, and these shiny things.\n");
+                Thread.sleep(SLEEP + SLEEP);
+                System.out.println("WOW! The cat generously gives you 1000 coins.\n");
+                score += 1000;
+                Thread.sleep(SLEEP + SLEEP);
+                break;
+            }
+            if (i == 2) {
+                System.out.println("Nice try! I'm not actually going to eat you, get out of here before I change my meowined.");
+                Thread.sleep(SLEEP + 1500);
+            }
+        }
+        currentState = State.DOOR;
+    }
+
+    static void monster() throws InterruptedException, IOException {
+        monsterCurrentHealth = monsterMaxHealth;
+        System.out.println("\nThere is a monster on the other side of the door!\n");
+        INSTRUCTION = "\nDo you wish to (f)ight it, or (r)un?\n";
+        playerInput = playerChoice("f", "r", Display::printMonster);
+        if (playerInput == "r") {
+            System.out.println("\nYou leave with haste!\n");
+            Thread.sleep(SLEEP);
+            currentState = State.DOOR;
+        } else {
+            boolean win = fight();
+            if (win)
+                currentState = State.PLAYERWINS;
+            else
+                currentState = State.MONSTERWINS;
+        }
+    }
+
+    static void treasure() throws InterruptedException, IOException {
+        printTreasure();
+        int treasureAmount = TREASURE.roll();
+        score += treasureAmount;
+        System.out.println("\nYou find " + treasureAmount + " coins!\n");
+        Thread.sleep(SLEEP + SLEEP);
+        currentState = State.DOOR;
+    }
+
+    static void playerWins() throws InterruptedException, IOException {
+        System.out.println("\nThe monster squeals in pain.\nYou watch him fall limp to the ground.\n");
+        Thread.sleep(SLEEP);
+        System.out.println("\nYou search the room...\n");
+        Thread.sleep(SLEEP);
+        int lootAmount = (int) (Math.random() * 250) + 1;
+        System.out.println("\nYou find " + lootAmount + " coins worth of treasure.\n");
+        score += lootAmount;
+        Thread.sleep(SLEEP);
+        lootCheck();
+        System.out.println("\nYou continue through the dungeon...\n");
+        Thread.sleep(SLEEP);
+        currentState = State.DOOR;
+    }
+
+    static void monsterWins() throws InterruptedException, IOException {
+        System.out.println("\nYou crumple to the floor.\nThis is the end of your journey.\n");
+        Thread.sleep(SLEEP + SLEEP);
+        currentState = State.GAME_OVER;
+    }
+
+    static void quit() throws InterruptedException {
+        clearScreen();
+        System.out.println("\nThanks for playing!\n");
+        gameOver = true;
+    }
+
+    static boolean fight() throws InterruptedException {
+        while (true) {
+            // Player turn \\
+
+            System.out.println("\nYou swing your sword...\n");
+            int playerAttackDamage = PLAYERDAMAGE.roll();
+
+            if (hasItem(ItemType.SWORD) && playerAttackDamage != 0)
+                playerAttackDamage += inventoryGet(ItemType.SWORD).value;
+
+            monsterCurrentHealth -= playerAttackDamage;
+            Thread.sleep(SLEEP);
+            System.out.println("\nYou deal " + playerAttackDamage + " damage to the monster.\n");
+            if (hasItem(ItemType.SWORD) && playerAttackDamage > 0)
+                System.out.println("Your " + inventoryGet(SWORD).itemName + " adds " + inventoryGet(SWORD).value + " damage.\n");
+            Thread.sleep(SLEEP);
+            System.out.println("\nThe monster has " + Math.max(monsterCurrentHealth, 0) + " HP remaining.\n");
+            Thread.sleep(SLEEP);
+
+            if (monsterCurrentHealth <= 0)
+                break;
+
+            // Monster turn \\
+
+            System.out.println("\nThe monster takes a swipe with his claws at you...\n");
+            int monsterAttackDamage = MONSTERDAMAGE.roll();
+            Thread.sleep(SLEEP);
+            if (hasItem(ItemType.ARMOUR) && monsterAttackDamage != 0) {
+                System.out.println("\nYour " + inventoryGet(ARMOUR).itemName + " reduces damage taken by " + inventoryGet(ARMOUR).value + " damage.\n");
+                monsterAttackDamage = Math.max(0, monsterAttackDamage - inventoryGet(ARMOUR).value);
+                Thread.sleep(SLEEP);
+            }
+            playerCurrentHealth -= monsterAttackDamage;
+            System.out.println("\nIt deals " + monsterAttackDamage + " damage to you!\n");
+            Thread.sleep(SLEEP);
+            System.out.println("\nYou have " + Math.max(playerCurrentHealth, 0) + " HP remaining.\n");
+            Thread.sleep(SLEEP);
+            if (playerCurrentHealth <= 0)
+                break;
+        }
+        if (monsterCurrentHealth <= 0)
+            return true;
+        else
+            return false;
+    }
+
+    static void inventory() throws InterruptedException, IOException {
+        INSTRUCTION = "";
+        playerInput = playerChoice("b", "p", Display::printInventory);
+        WARNING = "";
+        if (playerInput.equals("b"))
+            currentState = State.DOOR;
+        if (playerInput.equals("p")) {
+            if (playerInventory.containsKey(Item.HEALTH_POTION)) {
+                playerCurrentHealth = Math.min(playerCurrentHealth + 4, playerMaxHealth);
+                removeItem(Item.HEALTH_POTION);
+            } else if (playerMaxHealth - playerCurrentHealth != 0)
+                WARNING += "You're already at full HP!\n";
+        }
+    }
+
+    static void lootCheck() throws InterruptedException {
+        if (LOOTCHECK.roll() >= 7) {
+            Item foundItem;
+            List<Item> possibleItems = new ArrayList<>();
+            System.out.println("\nYou notice something in the corner of the room...\n");
+            Thread.sleep(SLEEP);
+            if (LOOTCHECK.roll() >= 8) {
+                for (Item item : Item.values()) {
+                    if (item.rarity == Rarity.RARE) {
+                        possibleItems.add(item);
+                    }
+                }
+            } else {
+                for (Item item : Item.values()) {
+                    if (item.rarity == Rarity.COMMON) {
+                        possibleItems.add(item);
+                    }
+                }
+            }
+            roll = (int) (Math.random() * possibleItems.size());
+            foundItem = possibleItems.get(roll);
+            System.out.println("\nIt's a " + foundItem.itemName + ".\n");
+            addItem(foundItem);
+            Thread.sleep(SLEEP);
+            if (foundItem.type != ItemType.POTION) {
+                Item equippedItem = equippedItems.get(foundItem.type);
+                if (equippedItem == null || foundItem.value > equippedItem.value) {
+                    equipItem(foundItem);
+                    System.out.println("\nYou equip the " + foundItem.itemName + ".\n");
+                    Thread.sleep(SLEEP);
+                }
+            }
+        }
+    }
+
+    static String playerChoice(String a, String b, Printer printer) throws IOException, InterruptedException {
+        while (true) {
+            printer.print();
+            System.out.println(INSTRUCTION);
+            System.out.print("\n\nInput your command: ");
+            String playerInput = SCANNER.nextLine().toLowerCase();
+            System.out.println();
+            if (playerInput.equals(a) && playerInput.length() == 1)
+                return a;
+            if (playerInput.equals(b) && playerInput.length() == 1)
+                return b;
+            else {
+                clearScreen();
+                System.out.println("[ Incorrect input, try again ]");
+            }
+        }
+    }
+
+    static String playerChoice(String a, String b, String c, Printer printer) throws IOException, InterruptedException {
+        while (true) {
+            printer.print();
+            System.out.println(INSTRUCTION);
+            System.out.print("\n\nInput your command: ");
+            String playerInput = SCANNER.nextLine().toLowerCase();
+            System.out.println();
+            if (playerInput.equals(a) && playerInput.length() == 1)
+                return a;
+            if (playerInput.equals(b) && playerInput.length() == 1)
+                return b;
+            if (playerInput.equals(c) && playerInput.length() == 1)
+                return c;
+            else {
+                clearScreen();
+                System.out.println("[ Incorrect input, try again ]");
+            }
+        }
+    }
+
+    static String riddleChoice(String answer, int index, Printer printer) throws IOException, InterruptedException {
+        while (true) {
+            printer.print();
+            for (String line : riddleList.get(index))
+                System.out.println(line);
+            for (int i = 1; i < riddleList.get(index).length + 1; i++) {
+                System.out.println("\n" + i + ". " + Character.toUpperCase(answerList.get(index)[i - 1].charAt(0)) + answerList.get(index)[i - 1].substring((1)) + ".");
+            }
+            System.out.print("\n\nInput your command (the word not number): ");
+            String playerInput = SCANNER.nextLine().toLowerCase().trim();
+            System.out.println();
+            if (playerInput.equals(answer.trim()))
+                return playerInput;
+            else if (Arrays.asList(answerList.get(index)).contains(playerInput)) {
+                return "wrong";
+            } else {
+                clearScreen();
+                System.out.println("[ Incorrect input, try again ]");
+            }
+        }
+    }
+
+}
